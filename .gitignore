@@ -1,0 +1,8 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+database/bot.db
+database/bot.db-*
+logs/*.log
+.coverage
