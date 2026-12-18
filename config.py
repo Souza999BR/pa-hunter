@@ -66,9 +66,9 @@ class Settings:
         data_dir = Path(os.getenv("BOT_DATA_DIR", str(PROJECT_DIR))).expanduser().resolve()
         timezone_name = os.getenv("BOT_TIMEZONE", "America/Sao_Paulo").strip()
         return cls(
-            telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", "8507335289:AAFtA-i6dEjHyORqTECpyZbMcZzsSUefZzs").strip(),
-            admin_ids=_admin_ids(os.getenv("ADMIN_IDS", "1145330816")),
-            credentials_encryption_key=os.getenv("CREDENTIALS_ENCRYPTION_KEY", "Gr2QFAwn-kr7NKo8eRbh2KL7d6QtnWxIMRz3ynVJI9k=").strip(),
+            telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
+            admin_ids=_admin_ids(os.getenv("ADMIN_IDS", "")),
+            credentials_encryption_key=os.getenv("CREDENTIALS_ENCRYPTION_KEY", "").strip(),
             data_dir=data_dir,
             timezone=ZoneInfo(timezone_name),
             real_operations_enabled=_truthy(os.getenv("ENABLE_REAL_OPERATIONS","true")),
