@@ -192,6 +192,8 @@ Parâmetros principais:
 
 ## Discloud: dependências do Chromium / Playwright
 
-Para deploy pelo runtime Python da Discloud (sem construir a imagem Docker), mantenha na raiz o `discloud.config` com `MAIN=main.py`, `VERSION=3.11` e `APT=tools, puppeteer`. O pacote APT `puppeteer` instala as bibliotecas Linux compartilhadas exigidas pelo Chromium, incluindo `libglib2.0-0` (que causa `libglib-2.0.so.0` quando ausente).
+Para deploy pelo runtime Python da Discloud (sem construir a imagem Docker), mantenha na raiz o `discloud.config` com `MAIN=main.py`, `VERSION=3.11`, `APT=puppeteer`, `BUILD=bash setup_discloud.sh` e `START=bash start_discloud.sh`. O pacote APT `puppeteer` instala as bibliotecas Linux compartilhadas exigidas pelo Chromium, incluindo `libglib2.0-0` (necessária para fornecer `libglib-2.0.so.0`).
+
+O `setup_discloud.sh` cria `.venv`, instala as dependências e baixa o Chromium em `/home/discloud/.cache/ms-playwright`. Antes de concluir o BUILD, ele tenta abrir e fechar o Chromium de verdade. Se uma biblioteca Linux estiver ausente, o BUILD deve falhar com o erro correspondente, em vez de deixar o bot entrar em ciclo de reinicialização. O `start_discloud.sh` repete uma pré-verificação curta e inicia `main.py` com `.venv/bin/python`, garantindo que o Playwright usado pelo bot seja o mesmo instalado no BUILD.
 
 O `Dockerfile` é uma alternativa separada. Se o deploy realmente usar o Dockerfile, os logs devem refletir a imagem `python:3.12-slim` e a etapa `playwright install --with-deps chromium`; não misture o modo Docker com o runtime Python nativo. Após alterar `discloud.config`, faça um novo deploy/rebuild para que os pacotes APT sejam instalados.

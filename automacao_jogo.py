@@ -124,6 +124,12 @@ class GameBrowser:
 
         from playwright.sync_api import sync_playwright
 
+        logger.info(
+            "Preparando navegador da conta %s com Python %s e Playwright em %s.",
+            getattr(self, "user_id", "individual"),
+            sys.executable,
+            __import__("playwright").__file__,
+        )
         self.playwright = sync_playwright().start()
         executable = self.playwright.chromium.executable_path
         if not __import__("os").path.isfile(executable):
