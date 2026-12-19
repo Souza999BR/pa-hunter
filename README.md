@@ -43,20 +43,17 @@ BOT/
 ```
 
 O início das operações automáticas pode ser ajustado em conversa privada com
-`/ajustaconfig automatico HH:MM` (padrão `08:00`). O encerramento permanece às
-`23:59`; essa opção não altera a janela do comando `/iniciar`.
-A sessão da plataforma só é aberta quando a janela de operação começa e é
-encerrada fora dela; agendar o modo automático não faz login antecipado.
-
-Cada usuário mantém sua própria sessão da plataforma, credenciais, banca,
-limites e histórico. O processo do bot e o coletor permanecem ativos 24 horas
-por dia. Às 23:59, somente a sessão de operação daquele usuário é fechada.
-Quem usa `/automatico` continua agendado, aguarda o próximo dia e volta a
-entrar no horário individual configurado. Se atingir Stop Win ou Stop Loss,
-nenhuma nova entrada é feita naquele dia; o bloqueio diário é renovado às
-00:00 e a operação volta no horário configurado em `/automatico`. Quem iniciou
-manualmente precisa enviar `/iniciar` novamente no próximo dia. Os limites e
-encerramentos de um usuário não param as operações dos demais.
+`/ajustaconfig automatico HH:MM` (padrão `08:00`). O encerramento permanece fixo às
+`23:59`; essa opção não altera o funcionamento contínuo do comando `/iniciar`.
+No `/automatico`, a sessão só é aberta no horário individual configurado e
+é fechada às 23:59. O agendamento permanece ativo e volta a operar no próximo
+dia no horário escolhido. No `/iniciar`, a sessão funciona continuamente,
+24 horas por dia, atravessando a meia-noite sem exigir novo comando. Se Stop
+Win ou Stop Loss for atingido, as entradas ficam bloqueadas até 00:00; o
+comando permanece ativo e retoma automaticamente no novo dia. Às 00:00 começa
+um novo dia de controle: Stop Win e Stop Loss passam a ser calculados para a
+nova data local. Cada usuário mantém sua própria sessão, credenciais, banca,
+limites e histórico; os limites de um usuário não param os demais.
 
 A consulta da API de resultados é feita por um único coletor compartilhado.
 Para cada resultado novo, a análise normal gera um único sinal, reutilizado

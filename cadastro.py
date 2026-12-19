@@ -251,10 +251,9 @@ async def ajustaconfig_command(update: Update, context: ContextTypes.DEFAULT_TYP
         elif key in {"automatico", "horario_automatico", "horário_automático"}:
             start_time = datetime.strptime(value_text, "%H:%M").strftime("%H:%M")
             database.update_user(person.id, auto_start_time=start_time)
-            end_time = database.get_setting("end_time", settings.default_end_time)
             message = (
                 f"Início automático atualizado para {start_time}. "
-                f"O encerramento permanece às {end_time}."
+                "O encerramento permanece fixo às 23:59."
             )
         elif key in {"stop_win", "stop_loss"}:
             percent = parse_decimal(value_text)
@@ -438,8 +437,7 @@ async def meusdados_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         return
     manager = context.application.bot_data["operation_manager"]
     automatic_start = user.get("auto_start_time") or settings.default_start_time
-    manual_start = database.get_setting("start_time", settings.default_start_time)
-    end_time = database.get_setting("end_time", settings.default_end_time)
+    end_time = "23:59"
     mode = "REAL habilitado pelo administrador" if settings.real_operations_enabled else "Simulação"
     auto = "ativo" if manager.is_running(person.id) else "parado"
     login = masked_login(database, user, settings.credentials_encryption_key)
@@ -457,7 +455,7 @@ async def meusdados_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"Operações: {auto}\n"
         f"Agendamento: "
         f"{schedule_status} (diariamente {automatic_start}–{end_time})\n"
-        f"Janela do /iniciar: {manual_start}–{end_time}"
+        "Janela do /iniciar: 24 horas (virada diária às 00:00)"
     )
 
 
