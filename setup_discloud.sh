@@ -10,7 +10,7 @@ export PLAYWRIGHT_SKIP_BROWSER_GC=1
 echo "[PA Hunter] Python base selecionado pelo Discloud:"
 "$PYTHON_BIN" --version
 
-# O APT=playwright do Discloud instala as bibliotecas compartilhadas do Linux
+# O APT=puppeteer do Discloud instala as bibliotecas compartilhadas do Linux
 # exigidas pelo Chromium (incluindo libglib2.0-0).
 mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" /home/discloud/database /home/discloud/logs
 

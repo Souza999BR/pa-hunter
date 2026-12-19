@@ -12,7 +12,6 @@ import json
 import logging
 import os
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -30,8 +29,13 @@ from gestao_banca import create_status, outcome_profit, parse_decimal
 # Define um diretório gravável para os binários do Playwright antes de
 # qualquer inicialização. Em alguns containers o HOME aponta para / e o
 # padrão ~/.cache causa EACCES: permission denied, mkdir '/.cache'.
+DEFAULT_PLAYWRIGHT_CACHE_DIR = (
+    "/home/discloud/.cache/ms-playwright"
+    if os.path.isdir("/home/discloud")
+    else "/tmp/pa-hunter-playwright"
+)
 PLAYWRIGHT_CACHE_DIR = os.environ.get(
-    "PLAYWRIGHT_BROWSERS_PATH", "/tmp/pa-hunter-playwright"
+    "PLAYWRIGHT_BROWSERS_PATH", DEFAULT_PLAYWRIGHT_CACHE_DIR
 )
 os.environ["PLAYWRIGHT_BROWSERS_PATH"] = PLAYWRIGHT_CACHE_DIR
 os.makedirs(PLAYWRIGHT_CACHE_DIR, mode=0o755, exist_ok=True)
@@ -39,7 +43,6 @@ os.makedirs(PLAYWRIGHT_CACHE_DIR, mode=0o755, exist_ok=True)
 logger = logging.getLogger(__name__)
 STRATEGY_RESET_SECONDS = 2 * 60 * 60
 BROWSER_CLEANUP_INTERVAL_SECONDS = 2 * 60 * 60
-_PLAYWRIGHT_INSTALL_LOCK = threading.Lock()
 ALLOWED_HOSTS = {"pa3333.com", "www.pa3333.com", "pa333.com", "www.pa333.com"}
 MONEY_PATTERN = re.compile(r"R\$\s*([\d.,]+)", re.IGNORECASE)
 
@@ -133,47 +136,13 @@ class GameBrowser:
         self.playwright = sync_playwright().start()
         executable = self.playwright.chromium.executable_path
         if not __import__("os").path.isfile(executable):
-            # Algumas implantações Discloud instalam o pacote Python, mas não
-            # baixam o Chromium. Instala uma única vez, mesmo com várias contas.
             self.playwright.stop()
             self.playwright = None
-            with _PLAYWRIGHT_INSTALL_LOCK:
-                check = sync_playwright().start()
-                try:
-                    missing = not __import__("os").path.isfile(
-                        check.chromium.executable_path
-                    )
-                finally:
-                    check.stop()
-                if missing:
-                    logger.warning(
-                        "Chromium do Playwright ausente; iniciando instalação do navegador."
-                    )
-                    install_env = os.environ.copy()
-                    install_env["PLAYWRIGHT_BROWSERS_PATH"] = PLAYWRIGHT_CACHE_DIR
-                    completed = subprocess.run(
-                        [sys.executable, "-m", "playwright", "install", "chromium"],
-                        capture_output=True,
-                        text=True,
-                        timeout=300,
-                        check=False,
-                        env=install_env,
-                    )
-                    if completed.returncode != 0:
-                        detail = (completed.stderr or completed.stdout or "")[-1800:]
-                        raise RuntimeError(
-                            "Chromium não está instalado e a instalação automática falhou. "
-                            "Configure o deploy para executar 'python -m playwright install --with-deps chromium'. "
-                            + detail
-                        )
-            self.playwright = sync_playwright().start()
-            executable = self.playwright.chromium.executable_path
-            if not __import__("os").path.isfile(executable):
-                self.playwright.stop()
-                self.playwright = None
-                raise RuntimeError(
-                    f"Chromium não encontrado após a instalação do Playwright: {executable}"
-                )
+            raise RuntimeError(
+                f"Chromium do Playwright não está instalado: {executable}. "
+                "O BUILD deve executar 'python -m playwright install chromium'; "
+                "a instalação durante a operação está desativada."
+            )
 
         try:
             self.browser = self.playwright.chromium.launch(

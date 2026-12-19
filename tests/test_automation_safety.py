@@ -1,9 +1,11 @@
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
@@ -59,6 +61,31 @@ class AutomationSafetyTests(unittest.TestCase):
                 self.settings.game_url,
             )
         )
+
+    def test_missing_chromium_fails_without_installing_during_operation(self):
+        playwright = Mock()
+        playwright.chromium.executable_path = "/missing/chromium"
+        sync_api = ModuleType("playwright.sync_api")
+        sync_api.sync_playwright = Mock(
+            return_value=Mock(start=Mock(return_value=playwright))
+        )
+        playwright_module = ModuleType("playwright")
+        playwright_module.__file__ = "playwright.py"
+
+        with patch.dict(
+            sys.modules,
+            {
+                "playwright": playwright_module,
+                "playwright.sync_api": sync_api,
+            },
+        ):
+            with patch("automacao_jogo.os.path.isfile", return_value=False):
+                with self.assertRaisesRegex(
+                    RuntimeError, "instalação durante a operação está desativada"
+                ):
+                    GameBrowser(self.settings).open_and_login("test", "test")
+
+        playwright.stop.assert_called_once()
 
     def test_manual_start_runs_24_hours_across_midnight(self):
         manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
