@@ -175,18 +175,28 @@ class GameBrowser:
                     f"Chromium não encontrado após a instalação do Playwright: {executable}"
                 )
 
-        self.browser = self.playwright.chromium.launch(
-            headless=True,
-            args=[
-                "--disable-background-networking",
-                "--disable-background-timer-throttling",
-                "--disable-renderer-backgrounding",
-                "--disable-extensions",
-                "--disable-sync",
-                "--no-first-run",
-                "--no-default-browser-check",
-            ],
-        )
+        try:
+            self.browser = self.playwright.chromium.launch(
+                headless=True,
+                args=[
+                    "--disable-background-networking",
+                    "--disable-background-timer-throttling",
+                    "--disable-renderer-backgrounding",
+                    "--disable-extensions",
+                    "--disable-sync",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                ],
+            )
+        except Exception as exc:
+            detail = str(exc)
+            if "cannot open shared object file" in detail or "libglib" in detail:
+                raise RuntimeError(
+                    "O Chromium não iniciou porque bibliotecas Linux do sistema estão ausentes "
+                    "(por exemplo, libglib2.0-0/libglib-2.0.so.0). Faça um novo deploy/rebuild "
+                    "e execute 'python -m playwright install --with-deps chromium'."
+                ) from exc
+            raise
         # Contexto explícito e exclusivo desta instância/usuário.
         self.context = self.browser.new_context(viewport={"width": 1366, "height": 768})
         self.page = self.context.new_page()

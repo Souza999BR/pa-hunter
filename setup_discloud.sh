@@ -18,7 +18,7 @@ mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" /home/discloud/database /home/discloud/logs
 "$VENV_DIR/bin/python" -m pip install --upgrade pip
 "$VENV_DIR/bin/python" -m pip install --no-cache-dir -r requirements.txt
 
-"$VENV_DIR/bin/python" -m playwright install chromium
+"$VENV_DIR/bin/python" -m playwright install --with-deps chromium
 
 # Valida a inicialização real, não apenas a existência do executável.
 # Assim, bibliotecas Linux ausentes fazem o BUILD falhar em vez de
