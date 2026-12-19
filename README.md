@@ -190,3 +190,9 @@ Parâmetros principais:
 - `GameResultCollector` continua em uma thread própria, iniciada no ciclo de vida do bot, e consulta/grava resultados sem depender dos navegadores das contas. Falhas pontuais da API são registradas e o loop tenta novamente.
 - A janela global da estratégia permanece persistida no SQLite. Reconectar um navegador não altera o cursor nem o prazo; o reset ocorre nos limites fixos de duas horas do relógio (sempre em hora par).
 
+
+## Discloud: dependências do Chromium / Playwright
+
+Para deploy pelo runtime Python da Discloud (sem construir a imagem Docker), mantenha na raiz o `discloud.config` com `MAIN=main.py`, `VERSION=3.11` e `APT=tools, puppeteer`. O pacote APT `puppeteer` instala as bibliotecas Linux compartilhadas exigidas pelo Chromium, incluindo `libglib2.0-0` (que causa `libglib-2.0.so.0` quando ausente).
+
+O `Dockerfile` é uma alternativa separada. Se o deploy realmente usar o Dockerfile, os logs devem refletir a imagem `python:3.12-slim` e a etapa `playwright install --with-deps chromium`; não misture o modo Docker com o runtime Python nativo. Após alterar `discloud.config`, faça um novo deploy/rebuild para que os pacotes APT sejam instalados.
