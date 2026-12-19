@@ -10,7 +10,7 @@ export PLAYWRIGHT_SKIP_BROWSER_GC=1
 echo "[PA Hunter] Python base selecionado pelo Discloud:"
 "$PYTHON_BIN" --version
 
-# O APT=puppeteer do Discloud instala as bibliotecas compartilhadas do Linux
+# O APT=playwright do Discloud instala as bibliotecas compartilhadas do Linux
 # exigidas pelo Chromium (incluindo libglib2.0-0).
 mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" /home/discloud/database /home/discloud/logs
 
@@ -18,7 +18,7 @@ mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" /home/discloud/database /home/discloud/logs
 "$VENV_DIR/bin/python" -m pip install --upgrade pip
 "$VENV_DIR/bin/python" -m pip install --no-cache-dir -r requirements.txt
 
-"$VENV_DIR/bin/python" -m playwright install --with-deps chromium
+"$VENV_DIR/bin/python" -m playwright install chromium
 
 # Valida a inicialização real, não apenas a existência do executável.
 # Assim, bibliotecas Linux ausentes fazem o BUILD falhar em vez de
