@@ -73,8 +73,7 @@ sessões continuam separados por usuário.
    Salve o resultado em `CREDENTIALS_ENCRYPTION_KEY` no Discloud. Guarde uma
    cópia segura: sem essa chave, credenciais já gravadas não podem ser lidas.
 3. Envie para o Discloud os arquivos desta pasta `BOT/` (sem o banco local).
-   O `discloud.config` usa o Dockerfile para instalar o Chromium headless e suas
-    bibliotecas. A aplicação grava o banco e os logs em `/home/discloud`.
+   O `discloud.config` instala as bibliotecas Linux via APT e prepara o ambiente virtual durante o BUILD. A aplicação grava o banco e os logs em `/home/discloud`.
 4. Mantenha `ENABLE_REAL_OPERATIONS=false` até terminar a configuração e testar
    a simulação. Inicie o bot sem preencher `ADMIN_IDS`, envie `/meuid` em uma
    conversa privada e configure `ADMIN_IDS` com o número exibido. Reinicie o
