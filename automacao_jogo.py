@@ -10,6 +10,7 @@ import asyncio
 import gc
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -25,6 +26,15 @@ from config import Settings
 from database import Database
 from estrategia import Signal, analyze_transitions
 from gestao_banca import create_status, outcome_profit, parse_decimal
+
+# Define um diretório gravável para os binários do Playwright antes de
+# qualquer inicialização. Em alguns containers o HOME aponta para / e o
+# padrão ~/.cache causa EACCES: permission denied, mkdir '/.cache'.
+PLAYWRIGHT_CACHE_DIR = os.environ.get(
+    "PLAYWRIGHT_BROWSERS_PATH", "/tmp/pa-hunter-playwright"
+)
+os.environ["PLAYWRIGHT_BROWSERS_PATH"] = PLAYWRIGHT_CACHE_DIR
+os.makedirs(PLAYWRIGHT_CACHE_DIR, mode=0o755, exist_ok=True)
 
 logger = logging.getLogger(__name__)
 STRATEGY_RESET_SECONDS = 2 * 60 * 60
@@ -133,12 +143,15 @@ class GameBrowser:
                     logger.warning(
                         "Chromium do Playwright ausente; iniciando instalação do navegador."
                     )
+                    install_env = os.environ.copy()
+                    install_env["PLAYWRIGHT_BROWSERS_PATH"] = PLAYWRIGHT_CACHE_DIR
                     completed = subprocess.run(
                         [sys.executable, "-m", "playwright", "install", "chromium"],
                         capture_output=True,
                         text=True,
                         timeout=300,
                         check=False,
+                        env=install_env,
                     )
                     if completed.returncode != 0:
                         detail = (completed.stderr or completed.stdout or "")[-1800:]
