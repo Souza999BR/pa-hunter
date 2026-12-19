@@ -13,7 +13,8 @@ WORKDIR /app
 
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt \
-    && python -m playwright install --with-deps chromium
+    && python -m playwright install --with-deps chromium \
+    && python -c "from playwright.sync_api import sync_playwright; import os; p=sync_playwright().start(); exe=p.chromium.executable_path; print('Playwright Chromium:', exe); assert os.path.isfile(exe), 'Chromium não foi instalado no caminho esperado'; p.stop()"
 
 COPY --chown=1000:1000 . /app
 RUN chown -R 1000:1000 /app /home/discloud /ms-playwright
