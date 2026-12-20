@@ -60,13 +60,25 @@ class AutomationSafetyTests(unittest.TestCase):
             )
         )
 
-    def test_daily_schedule_closes_at_23_59(self):
+    def test_manual_start_uses_full_24_hour_window(self):
         manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
-        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 8, 0)))
-        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 23, 59)))
-        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 23, 58)))
-        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 7, 59)))
-        self.assertFalse(manager._within_hours(datetime(2026, 11, 29, 0, 0)))
+        user = {"auto_scheduled": 0}
+        for moment in (
+            datetime(2026, 11, 28, 0, 0),
+            datetime(2026, 11, 28, 7, 59),
+            datetime(2026, 11, 28, 22, 59),
+            datetime(2026, 11, 28, 23, 59),
+        ):
+            with self.subTest(moment=moment):
+                self.assertTrue(manager._within_hours(moment, user))
+
+    def test_automatic_schedule_closes_at_23_59_and_reopens_next_day(self):
+        manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
+        user = {"auto_scheduled": 1, "auto_start_time": "08:00"}
+        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 8, 0), user))
+        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 22, 58), user))
+        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 22, 59), user))
+        self.assertFalse(manager._within_hours(datetime(2026, 11, 29, 0, 0), user))
 
     def test_automatic_start_is_per_user_and_keeps_23_59_close(self):
         user_id = 12345
@@ -82,8 +94,8 @@ class AutomationSafetyTests(unittest.TestCase):
 
         self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 9, 29), user))
         self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 9, 30), user))
-        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 23, 59), user))
-        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 23, 58), user))
+        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 22, 59), user))
+        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 22, 58), user))
         self.assertFalse(manager._within_hours(datetime(2026, 11, 29, 0, 0), user))
 
     def test_automatic_start_does_not_change_manual_start_window(self):
@@ -99,7 +111,7 @@ class AutomationSafetyTests(unittest.TestCase):
         manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
 
         self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 8, 0), user))
-        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 7, 59), user))
+        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 7, 59), user))
 
 
     def test_global_two_hour_window_survives_manager_recreation(self):
@@ -153,33 +165,6 @@ class AutomationSafetyTests(unittest.TestCase):
         self.assertIs(first, expected)
         self.assertIs(second, expected)
         analyzer.assert_called_once()
-
-    def test_manual_session_is_disabled_at_23_59(self):
-        user_id = 12345
-        self.database.register_pending(user_id, None, "End Time Test")
-        self.database.update_user(
-            user_id,
-            status="active",
-            starting_bank="100",
-            auto_enabled=1,
-            auto_scheduled=0,
-        )
-        manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
-        stop_event = Mock()
-        stop_event.is_set = Mock(return_value=False)
-        stop_event.wait = Mock(return_value=None)
-
-        class EndClock:
-            @staticmethod
-            def now(tz=None):
-                return datetime(2026, 11, 28, 23, 59, tzinfo=tz)
-
-        with patch("automacao_jogo.datetime", EndClock):
-            manager._run_user(user_id, stop_event)
-
-        user = self.database.get_user(user_id)
-        self.assertEqual(user["auto_enabled"], 0)
-        self.assertEqual(user["auto_scheduled"], 0)
 
     def test_scheduled_login_waits_for_start_and_closes_outside_window(self):
         user_id = 12345
