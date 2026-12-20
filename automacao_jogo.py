@@ -727,7 +727,7 @@ class OperationManager:
             f"diariamente entre {start_time} e {end_time}; "
             "a sessão será aberta apenas no início da janela"
             if scheduled
-            else f"agora, respeitando a janela {start_time}–{end_time}"
+            else "agora, em funcionamento contínuo por 24 horas"
         )
         return True, f"Modo {mode} ativado: {schedule}."
 
@@ -1004,10 +1004,10 @@ class OperationManager:
                 end_minute = end_time.hour * 60 + end_time.minute
                 scheduled = bool(int(current_user.get("auto_scheduled") or 0))
 
-                # Ao chegar às 22:59, fecha a sessão e não tenta novo login
-                # até o próximo dia. Usuários automáticos aguardam o horário
-                # individual; usuários manuais precisarão enviar /iniciar.
-                if current_minute >= end_minute:
+                # A janela de horário vale exclusivamente para /automatico.
+                # O /iniciar permanece ativo 24 horas, atravessando a virada
+                # do dia; o estado diário é renovado pela chave da data local.
+                if scheduled and current_minute >= end_minute:
                     if browser:
                         try:
                             browser.close()
@@ -1031,8 +1031,8 @@ class OperationManager:
                     stop_event.wait(30)
                     continue
 
-                # Antes do horário individual, permanece desconectado.
-                if current_minute < start_time.hour * 60 + start_time.minute:
+                # Somente /automatico aguarda o início da janela configurada.
+                if scheduled and current_minute < start_time.hour * 60 + start_time.minute:
                     if browser:
                         try:
                             browser.close()
