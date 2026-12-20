@@ -11,10 +11,6 @@ import gc
 import json
 import logging
 import re
-import subprocess
-import sys
-import os
-from pathlib import Path
 import threading
 import time
 from datetime import datetime, time as clock_time, timedelta, timezone
@@ -33,86 +29,6 @@ STRATEGY_RESET_SECONDS = 2 * 60 * 60
 BROWSER_CLEANUP_INTERVAL_SECONDS = 2 * 60 * 60
 ALLOWED_HOSTS = {"pa3333.com", "www.pa3333.com", "pa333.com", "www.pa333.com"}
 MONEY_PATTERN = re.compile(r"R\$\s*([\d.,]+)", re.IGNORECASE)
-
-# Instalação compartilhada: uma única instalação Chromium por processo/ambiente.
-_CHROMIUM_INSTALL_LOCK = threading.Lock()
-_CHROMIUM_READY_PATH: str | None = None
-
-
-def ensure_chromium_installed(settings: Settings) -> str:
-    """Garante Chromium compatível com o Playwright, sem downloads concorrentes."""
-    global _CHROMIUM_READY_PATH
-    with _CHROMIUM_INSTALL_LOCK:
-        browser_dir = Path(
-            os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
-            or (settings.data_dir / "playwright-browsers")
-        ).expanduser().resolve()
-        browser_dir.mkdir(parents=True, exist_ok=True)
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_dir)
-        os.environ.setdefault("PLAYWRIGHT_SKIP_BROWSER_GC", "1")
-
-        from playwright.sync_api import sync_playwright
-
-        def executable_path() -> str:
-            driver = sync_playwright().start()
-            try:
-                return driver.chromium.executable_path
-            finally:
-                driver.stop()
-
-        expected = executable_path()
-        if _CHROMIUM_READY_PATH == expected and Path(expected).is_file():
-            return expected
-        if Path(expected).is_file():
-            logger.info("Chromium já instalado e disponível: %s", expected)
-        else:
-            logger.info(
-                "Chromium ausente. Instalando versão compatível com o Playwright em %s.",
-                browser_dir,
-            )
-            result = subprocess.run(
-                [sys.executable, "-m", "playwright", "install", "chromium"],
-                env=os.environ.copy(),
-                capture_output=True,
-                text=True,
-                timeout=900,
-                check=False,
-            )
-            if result.stdout:
-                logger.info("Saída da instalação do Chromium: %s", result.stdout[-4000:])
-            if result.returncode != 0:
-                detail = (result.stderr or result.stdout or "sem detalhes")[-3000:]
-                logger.error("Falha na instalação do Chromium: %s", detail)
-                raise RuntimeError(
-                    "Não foi possível instalar o Chromium automaticamente. "
-                    "Verifique a conexão e as dependências Linux do ambiente."
-                )
-            expected = executable_path()
-            if not Path(expected).is_file():
-                raise RuntimeError(
-                    f"A instalação terminou, mas o executável Chromium não existe: {expected}"
-                )
-            logger.info("Chromium instalado e validado: %s", expected)
-
-        # Detecta bibliotecas Linux ausentes sem tentar alterar o sistema/apt.
-        if sys.platform.startswith("linux"):
-            check = subprocess.run(
-                ["ldd", expected], capture_output=True, text=True, check=False
-            )
-            missing = [
-                line.strip() for line in (check.stdout + check.stderr).splitlines()
-                if "not found" in line
-            ]
-            if missing:
-                logger.error("Dependências Linux ausentes do Chromium: %s", "; ".join(missing))
-                raise RuntimeError(
-                    "Chromium foi encontrado, mas faltam bibliotecas do Linux: "
-                    + "; ".join(missing[:8])
-                    + ". Instale as dependências do Playwright na imagem/ambiente."
-                )
-        _CHROMIUM_READY_PATH = expected
-        logger.info("Ambiente Chromium pronto para uso.")
-        return expected
 
 
 class BetConfirmationUncertain(RuntimeError):
@@ -193,7 +109,6 @@ class GameBrowser:
             if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
                 raise RuntimeError(f"O endereço da {label} não pertence ao domínio permitido.")
 
-        ensure_chromium_installed(self.settings)
         from playwright.sync_api import sync_playwright
 
         self.playwright = sync_playwright().start()
@@ -776,15 +691,6 @@ class OperationManager:
         if not user.get("starting_bank"):
             return False, "Configure sua banca inicial em /config antes de iniciar."
 
-        # Prepara o navegador antes de habilitar a conta. O lock global impede
-        # downloads simultâneos quando vários usuários iniciam juntos.
-        if self.settings.real_operations_enabled:
-            try:
-                ensure_chromium_installed(self.settings)
-            except Exception as exc:
-                logger.exception("Preparação do Chromium falhou ao iniciar usuário %s.", user_id)
-                return False, f"Não foi possível preparar o Chromium: {exc}"
-
         with self._lock:
             current = self._threads.get(user_id)
             event = self._events.get(user_id)
@@ -887,14 +793,12 @@ class OperationManager:
             return clock_time(8, 0), clock_time(22, 59)
 
     def _within_hours(self, now: datetime, user: dict[str, Any] | None = None) -> bool:
-        # /iniciar manual funciona em janela contínua de 24 horas.
-        # A janela configurável aplica-se exclusivamente ao automático agendado.
-        if not user or not int(user.get("auto_scheduled") or 0):
-            return True
         start, end = self._current_times(user)
         current_minute = now.hour * 60 + now.minute
         start_minute = start.hour * 60 + start.minute
         end_minute = end.hour * 60 + end.minute
+        # O horário final é exclusivo: com fechamento às 22:59, a sessão
+        # é encerrada assim que o relógio chega a 22:59.
         return start_minute <= current_minute < end_minute
 
     def _next_even_hour_reset(self, now: datetime | None = None) -> float:
@@ -1100,9 +1004,10 @@ class OperationManager:
                 end_minute = end_time.hour * 60 + end_time.minute
                 scheduled = bool(int(current_user.get("auto_scheduled") or 0))
 
-                # Somente o automático respeita a janela diária (padrão 08:00–22:59).
-                # /iniciar manual permanece ativo 24h e atravessa a virada do dia.
-                if scheduled and current_minute >= end_minute:
+                # Ao chegar às 22:59, fecha a sessão e não tenta novo login
+                # até o próximo dia. Usuários automáticos aguardam o horário
+                # individual; usuários manuais precisarão enviar /iniciar.
+                if current_minute >= end_minute:
                     if browser:
                         try:
                             browser.close()
@@ -1127,7 +1032,7 @@ class OperationManager:
                     continue
 
                 # Antes do horário individual, permanece desconectado.
-                if scheduled and current_minute < start_time.hour * 60 + start_time.minute:
+                if current_minute < start_time.hour * 60 + start_time.minute:
                     if browser:
                         try:
                             browser.close()
