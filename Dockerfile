@@ -1,5 +1,11 @@
 FROM python:3.12-slim
 
+# Playwright 1.65+ precisa de libatomic.so.1 para iniciar o driver Node.js.
+# Instalar antes de executar "playwright install".
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONUNBUFFERED=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     BOT_DATA_DIR=/home/discloud \
