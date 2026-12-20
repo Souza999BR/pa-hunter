@@ -10,9 +10,7 @@ import asyncio
 import gc
 import json
 import logging
-import os
 import re
-import sys
 import threading
 import time
 from datetime import datetime, time as clock_time, timedelta, timezone
@@ -25,20 +23,6 @@ from config import Settings
 from database import Database
 from estrategia import Signal, analyze_transitions
 from gestao_banca import create_status, outcome_profit, parse_decimal
-
-# Define um diretório gravável para os binários do Playwright antes de
-# qualquer inicialização. Em alguns containers o HOME aponta para / e o
-# padrão ~/.cache causa EACCES: permission denied, mkdir '/.cache'.
-DEFAULT_PLAYWRIGHT_CACHE_DIR = (
-    "/home/discloud/.cache/ms-playwright"
-    if os.path.isdir("/home/discloud")
-    else "/tmp/pa-hunter-playwright"
-)
-PLAYWRIGHT_CACHE_DIR = os.environ.get(
-    "PLAYWRIGHT_BROWSERS_PATH", DEFAULT_PLAYWRIGHT_CACHE_DIR
-)
-os.environ["PLAYWRIGHT_BROWSERS_PATH"] = PLAYWRIGHT_CACHE_DIR
-os.makedirs(PLAYWRIGHT_CACHE_DIR, mode=0o755, exist_ok=True)
 
 logger = logging.getLogger(__name__)
 STRATEGY_RESET_SECONDS = 2 * 60 * 60
@@ -127,45 +111,19 @@ class GameBrowser:
 
         from playwright.sync_api import sync_playwright
 
-        logger.info(
-            "Preparando navegador da conta %s com Python %s e Playwright em %s.",
-            getattr(self, "user_id", "individual"),
-            sys.executable,
-            __import__("playwright").__file__,
-        )
         self.playwright = sync_playwright().start()
-        executable = self.playwright.chromium.executable_path
-        if not __import__("os").path.isfile(executable):
-            self.playwright.stop()
-            self.playwright = None
-            raise RuntimeError(
-                f"Chromium do Playwright não está instalado: {executable}. "
-                "O BUILD deve executar 'python -m playwright install chromium'; "
-                "a instalação durante a operação está desativada."
-            )
-
-        try:
-            self.browser = self.playwright.chromium.launch(
-                headless=True,
-                args=[
-                    "--disable-background-networking",
-                    "--disable-background-timer-throttling",
-                    "--disable-renderer-backgrounding",
-                    "--disable-extensions",
-                    "--disable-sync",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                ],
-            )
-        except Exception as exc:
-            detail = str(exc)
-            if "cannot open shared object file" in detail or "libglib" in detail:
-                raise RuntimeError(
-                    "O Chromium não iniciou porque bibliotecas Linux do sistema estão ausentes "
-                    "(por exemplo, libglib2.0-0/libglib-2.0.so.0). Faça um novo deploy/rebuild "
-                    "e execute 'python -m playwright install --with-deps chromium'."
-                ) from exc
-            raise
+        self.browser = self.playwright.chromium.launch(
+            headless=True,
+            args=[
+                "--disable-background-networking",
+                "--disable-background-timer-throttling",
+                "--disable-renderer-backgrounding",
+                "--disable-extensions",
+                "--disable-sync",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ],
+        )
         # Contexto explícito e exclusivo desta instância/usuário.
         self.context = self.browser.new_context(viewport={"width": 1366, "height": 768})
         self.page = self.context.new_page()
@@ -766,9 +724,10 @@ class OperationManager:
         )
         end_time = self.database.get_setting("end_time", self.settings.default_end_time)
         schedule = (
-            f"diariamente a partir de {start_time}, com fechamento às 23:59"
+            f"diariamente entre {start_time} e {end_time}; "
+            "a sessão será aberta apenas no início da janela"
             if scheduled
-            else "agora, durante 24 horas, com virada do dia às 00:00"
+            else f"agora, respeitando a janela {start_time}–{end_time}"
         )
         return True, f"Modo {mode} ativado: {schedule}."
 
@@ -827,18 +786,13 @@ class OperationManager:
             start_text = user.get("auto_start_time") or self.settings.default_start_time
         else:
             start_text = self.database.get_setting("start_time", self.settings.default_start_time)
-        # O fechamento do automático é fixo; não depende de configuração antiga
-        # gravada no banco (por exemplo, 22:59).
+        end_text = self.database.get_setting("end_time", self.settings.default_end_time)
         try:
-            return clock_time.fromisoformat(start_text), clock_time(23, 59)
+            return clock_time.fromisoformat(start_text), clock_time.fromisoformat(end_text)
         except ValueError:
-            return clock_time(8, 0), clock_time(23, 59)
+            return clock_time(8, 0), clock_time(22, 59)
 
     def _within_hours(self, now: datetime, user: dict[str, Any] | None = None) -> bool:
-        # /iniciar é manual e funciona continuamente; somente /automatico
-        # aplica o horário individual e o encerramento fixo às 23:59.
-        if not user or not int(user.get("auto_scheduled") or 0):
-            return True
         start, end = self._current_times(user)
         current_minute = now.hour * 60 + now.minute
         start_minute = start.hour * 60 + start.minute
@@ -1050,10 +1004,10 @@ class OperationManager:
                 end_minute = end_time.hour * 60 + end_time.minute
                 scheduled = bool(int(current_user.get("auto_scheduled") or 0))
 
-                # Apenas /automatico tem fechamento programado às 23:59.
-                # /iniciar atravessa a meia-noite e segue no novo dia; os Stops
-                # são recalculados pela data local em cada consulta de limite.
-                if scheduled and current_minute >= end_minute:
+                # Ao chegar às 22:59, fecha a sessão e não tenta novo login
+                # até o próximo dia. Usuários automáticos aguardam o horário
+                # individual; usuários manuais precisarão enviar /iniciar.
+                if current_minute >= end_minute:
                     if browser:
                         try:
                             browser.close()
@@ -1068,8 +1022,8 @@ class OperationManager:
                     if should_notify_end:
                         self._send(
                             user_id,
-                            "Horário do modo automático encerrado às 23:59. A sessão foi fechada; "
-                            "o agendamento permanece ativo e aguardará o próximo horário configurado.",
+                            "Horário de operações encerrado às 22:59. A sessão foi fechada; "
+                            "o agendamento permanece ativo e aguardará o próximo dia/horário configurado.",
                         )
                     if not scheduled:
                         self.database.update_user(user_id, auto_enabled=0, auto_scheduled=0)
@@ -1077,8 +1031,8 @@ class OperationManager:
                     stop_event.wait(30)
                     continue
 
-                # Antes do horário individual, somente o modo automático aguarda.
-                if scheduled and current_minute < start_time.hour * 60 + start_time.minute:
+                # Antes do horário individual, permanece desconectado.
+                if current_minute < start_time.hour * 60 + start_time.minute:
                     if browser:
                         try:
                             browser.close()
@@ -1101,10 +1055,11 @@ class OperationManager:
                             browser = None
                             last_connection_check = 0.0
                             session_started = False
-                    # Manual e automático preservam a execução; a chave diária
-                    # muda às 00:00 e libera o próximo ciclo automaticamente.
-                    stop_event.wait(30)
-                    continue
+                    if scheduled:
+                        stop_event.wait(30)
+                        continue
+                    self.database.update_user(user_id, auto_enabled=0, auto_scheduled=0)
+                    break
 
                 # Scheduled users remain logged out until their operating
                 # window opens. Manual starts reach this point immediately
@@ -1224,10 +1179,11 @@ class OperationManager:
                             browser = None
                             last_connection_check = 0.0
                             session_started = False
-                    # Aguarda a virada do dia sem encerrar o /iniciar. Às 00:00
-                    # a consulta passa a usar um novo estado diário.
-                    stop_event.wait(30)
-                    continue
+                    if scheduled:
+                        stop_event.wait(30)
+                        continue
+                    self.database.update_user(user_id, auto_enabled=0, auto_scheduled=0)
+                    break
 
                 bankroll = self._bankroll_status(current_user, day_state)
                 if bankroll.stop_reason:
@@ -1611,22 +1567,22 @@ class OperationManager:
             str(day_state["result"]),
             reason,
         )
-        notice_key = f"{user_id}:{day_key}"
+        if scheduled:
+            notice_key = f"{user_id}:{day_key}"
+            with self._lock:
+                should_notify = notice_key not in self._daily_stop_notices
+                self._daily_stop_notices.add(notice_key)
+            if should_notify:
+                self._send(
+                    user_id,
+                    f"{reason} atingido. Nenhuma nova entrada será feita hoje. "
+                    "O agendamento permanece ativo e a operação poderá voltar no próximo dia, "
+                    "respeitando o horário configurado em /automatico.",
+                )
+            return
+        self.database.update_user(user_id, auto_enabled=0, auto_scheduled=0)
         with self._lock:
-            should_notify = notice_key not in self._daily_stop_notices
-            self._daily_stop_notices.add(notice_key)
-        if should_notify:
-            if scheduled:
-                resume_text = (
-                    "O agendamento permanece ativo e poderá voltar amanhã no horário "
-                    "configurado em /automatico."
-                )
-            else:
-                resume_text = (
-                    "O /iniciar permanece ativo e poderá voltar automaticamente às 00:00, "
-                    "quando começa o novo dia."
-                )
-            self._send(
-                user_id,
-                f"{reason} atingido. Nenhuma nova entrada será feita hoje. {resume_text}",
-            )
+            event = self._events.get(user_id)
+            if event:
+                event.set()
+        self._send(user_id, f"{reason} atingido. As próximas entradas foram bloqueadas.")

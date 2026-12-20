@@ -42,7 +42,7 @@ class Settings:
     runner_poll_seconds: int = 2
     api_timeout_seconds: int = 10
     default_start_time: str = "08:00"
-    default_end_time: str = "23:59"
+    default_end_time: str = "22:59"
     strategy_reset_hours: int = 2
     default_stop_win_percent: str = "10"
     default_stop_loss_percent: str = "5"

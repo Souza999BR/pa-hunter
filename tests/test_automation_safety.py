@@ -1,11 +1,9 @@
-import sys
 import tempfile
 import unittest
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from types import ModuleType
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
@@ -62,40 +60,13 @@ class AutomationSafetyTests(unittest.TestCase):
             )
         )
 
-    def test_missing_chromium_fails_without_installing_during_operation(self):
-        playwright = Mock()
-        playwright.chromium.executable_path = "/missing/chromium"
-        sync_api = ModuleType("playwright.sync_api")
-        sync_api.sync_playwright = Mock(
-            return_value=Mock(start=Mock(return_value=playwright))
-        )
-        playwright_module = ModuleType("playwright")
-        playwright_module.__file__ = "playwright.py"
-
-        with patch.dict(
-            sys.modules,
-            {
-                "playwright": playwright_module,
-                "playwright.sync_api": sync_api,
-            },
-        ):
-            with patch("automacao_jogo.os.path.isfile", return_value=False):
-                with self.assertRaisesRegex(
-                    RuntimeError, "instalação durante a operação está desativada"
-                ):
-                    GameBrowser(self.settings).open_and_login("test", "test")
-
-        playwright.stop.assert_called_once()
-
-    def test_manual_start_runs_24_hours_across_midnight(self):
+    def test_daily_schedule_closes_at_23_59(self):
         manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
-        for moment in (
-            datetime(2026, 11, 28, 0, 0),
-            datetime(2026, 11, 28, 7, 59),
-            datetime(2026, 11, 28, 23, 59),
-            datetime(2026, 11, 29, 0, 0),
-        ):
-            self.assertTrue(manager._within_hours(moment))
+        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 8, 0)))
+        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 23, 59)))
+        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 23, 58)))
+        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 7, 59)))
+        self.assertFalse(manager._within_hours(datetime(2026, 11, 29, 0, 0)))
 
     def test_automatic_start_is_per_user_and_keeps_23_59_close(self):
         user_id = 12345
@@ -128,8 +99,7 @@ class AutomationSafetyTests(unittest.TestCase):
         manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
 
         self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 8, 0), user))
-        self.assertTrue(manager._within_hours(datetime(2026, 11, 28, 7, 59), user))
-        self.assertTrue(manager._within_hours(datetime(2026, 11, 29, 0, 0), user))
+        self.assertFalse(manager._within_hours(datetime(2026, 11, 28, 7, 59), user))
 
 
     def test_global_two_hour_window_survives_manager_recreation(self):
@@ -184,7 +154,7 @@ class AutomationSafetyTests(unittest.TestCase):
         self.assertIs(second, expected)
         analyzer.assert_called_once()
 
-    def test_manual_session_continues_at_23_59(self):
+    def test_manual_session_is_disabled_at_23_59(self):
         user_id = 12345
         self.database.register_pending(user_id, None, "End Time Test")
         self.database.update_user(
@@ -196,7 +166,7 @@ class AutomationSafetyTests(unittest.TestCase):
         )
         manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
         stop_event = Mock()
-        stop_event.is_set = Mock(side_effect=[False, True])
+        stop_event.is_set = Mock(return_value=False)
         stop_event.wait = Mock(return_value=None)
 
         class EndClock:
@@ -208,7 +178,7 @@ class AutomationSafetyTests(unittest.TestCase):
             manager._run_user(user_id, stop_event)
 
         user = self.database.get_user(user_id)
-        self.assertEqual(user["auto_enabled"], 1)
+        self.assertEqual(user["auto_enabled"], 0)
         self.assertEqual(user["auto_scheduled"], 0)
 
     def test_scheduled_login_waits_for_start_and_closes_outside_window(self):

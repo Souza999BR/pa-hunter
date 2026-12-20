@@ -43,17 +43,20 @@ BOT/
 ```
 
 O início das operações automáticas pode ser ajustado em conversa privada com
-`/ajustaconfig automatico HH:MM` (padrão `08:00`). O encerramento permanece fixo às
-`23:59`; essa opção não altera o funcionamento contínuo do comando `/iniciar`.
-No `/automatico`, a sessão só é aberta no horário individual configurado e
-é fechada às 23:59. O agendamento permanece ativo e volta a operar no próximo
-dia no horário escolhido. No `/iniciar`, a sessão funciona continuamente,
-24 horas por dia, atravessando a meia-noite sem exigir novo comando. Se Stop
-Win ou Stop Loss for atingido, as entradas ficam bloqueadas até 00:00; o
-comando permanece ativo e retoma automaticamente no novo dia. Às 00:00 começa
-um novo dia de controle: Stop Win e Stop Loss passam a ser calculados para a
-nova data local. Cada usuário mantém sua própria sessão, credenciais, banca,
-limites e histórico; os limites de um usuário não param os demais.
+`/ajustaconfig automatico HH:MM` (padrão `08:00`). O encerramento permanece às
+`23:59`; essa opção não altera a janela do comando `/iniciar`.
+A sessão da plataforma só é aberta quando a janela de operação começa e é
+encerrada fora dela; agendar o modo automático não faz login antecipado.
+
+Cada usuário mantém sua própria sessão da plataforma, credenciais, banca,
+limites e histórico. O processo do bot e o coletor permanecem ativos 24 horas
+por dia. Às 23:59, somente a sessão de operação daquele usuário é fechada.
+Quem usa `/automatico` continua agendado, aguarda o próximo dia e volta a
+entrar no horário individual configurado. Se atingir Stop Win ou Stop Loss,
+nenhuma nova entrada é feita naquele dia; o bloqueio diário é renovado às
+00:00 e a operação volta no horário configurado em `/automatico`. Quem iniciou
+manualmente precisa enviar `/iniciar` novamente no próximo dia. Os limites e
+encerramentos de um usuário não param as operações dos demais.
 
 A consulta da API de resultados é feita por um único coletor compartilhado.
 Para cada resultado novo, a análise normal gera um único sinal, reutilizado
@@ -73,7 +76,8 @@ sessões continuam separados por usuário.
    Salve o resultado em `CREDENTIALS_ENCRYPTION_KEY` no Discloud. Guarde uma
    cópia segura: sem essa chave, credenciais já gravadas não podem ser lidas.
 3. Envie para o Discloud os arquivos desta pasta `BOT/` (sem o banco local).
-   O `discloud.config` instala as bibliotecas Linux via APT e prepara o ambiente virtual durante o BUILD. A aplicação grava o banco e os logs em `/home/discloud`.
+   O `discloud.config` usa o Dockerfile para instalar o Chromium headless e suas
+    bibliotecas. A aplicação grava o banco e os logs em `/home/discloud`.
 4. Mantenha `ENABLE_REAL_OPERATIONS=false` até terminar a configuração e testar
    a simulação. Inicie o bot sem preencher `ADMIN_IDS`, envie `/meuid` em uma
    conversa privada e configure `ADMIN_IDS` com o número exibido. Reinicie o
@@ -189,11 +193,3 @@ Parâmetros principais:
 - `GameResultCollector` continua em uma thread própria, iniciada no ciclo de vida do bot, e consulta/grava resultados sem depender dos navegadores das contas. Falhas pontuais da API são registradas e o loop tenta novamente.
 - A janela global da estratégia permanece persistida no SQLite. Reconectar um navegador não altera o cursor nem o prazo; o reset ocorre nos limites fixos de duas horas do relógio (sempre em hora par).
 
-
-## Discloud: dependências do Chromium / Playwright
-
-Para deploy pelo runtime Python da Discloud (sem construir a imagem Docker), mantenha na raiz o `discloud.config` com `MAIN=main.py`, `VERSION=3.11`, `APT=puppeteer`, `BUILD=bash setup_discloud.sh` e `START=bash start_discloud.sh`. O pacote APT `puppeteer` instala o Chromium e as bibliotecas Linux exigidas pelo navegador, incluindo `libglib2.0-0` (necessária para fornecer `libglib-2.0.so.0`).
-
-O `setup_discloud.sh` cria `.venv`, instala as dependências e baixa o Chromium em `/home/discloud/.cache/ms-playwright`. Antes de concluir o BUILD, ele tenta abrir e fechar o Chromium de verdade. Se uma biblioteca Linux estiver ausente, o BUILD deve falhar com o erro correspondente, em vez de deixar o bot entrar em ciclo de reinicialização. O `start_discloud.sh` repete uma pré-verificação curta e inicia `main.py` com `.venv/bin/python`, garantindo que o Playwright usado pelo bot seja o mesmo instalado no BUILD. O bot não tenta baixar Chromium durante uma operação; se o navegador não estiver instalado, encerra com erro claro. Se o log mostrar `/usr/local/bin/python` em vez de `.venv/bin/python`, a Discloud não está aplicando os comandos `BUILD`/`START` deste arquivo de configuração.
-
-O `Dockerfile` é uma alternativa separada. Se o deploy realmente usar o Dockerfile, os logs devem refletir a imagem `python:3.12-slim` e a etapa `playwright install --with-deps chromium`; não misture o modo Docker com o runtime Python nativo. Após alterar `discloud.config`, faça um novo deploy/rebuild para que os pacotes APT sejam instalados.

@@ -2,7 +2,6 @@
 .venv/
 __pycache__/
 *.py[cod]
-.cache/
 database/bot.db
 database/bot.db-*
 logs/*.log

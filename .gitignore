@@ -6,4 +6,3 @@ database/bot.db
 database/bot.db-*
 logs/*.log
 .coverage
-.cache/
