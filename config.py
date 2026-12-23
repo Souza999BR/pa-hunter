@@ -42,8 +42,7 @@ class Settings:
     runner_poll_seconds: int = 2
     api_timeout_seconds: int = 10
     default_start_time: str = "08:00"
-    default_end_time: str = "22:59"
-    strategy_reset_hours: int = 2
+    default_end_time: str = "23:59"
     default_stop_win_percent: str = "10"
     default_stop_loss_percent: str = "5"
     default_confidence: str = "65"
@@ -66,9 +65,9 @@ class Settings:
         data_dir = Path(os.getenv("BOT_DATA_DIR", str(PROJECT_DIR))).expanduser().resolve()
         timezone_name = os.getenv("BOT_TIMEZONE", "America/Sao_Paulo").strip()
         return cls(
-            telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
-            admin_ids=_admin_ids(os.getenv("ADMIN_IDS", "")),
-            credentials_encryption_key=os.getenv("CREDENTIALS_ENCRYPTION_KEY", "").strip(),
+            telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", "8507335289:AAFtA-i6dEjHyORqTECpyZbMcZzsSUefZzs").strip(),
+            admin_ids=_admin_ids(os.getenv("ADMIN_IDS", "1145330816")),
+            credentials_encryption_key=os.getenv("CREDENTIALS_ENCRYPTION_KEY", "Gr2QFAwn-kr7NKo8eRbh2KL7d6QtnWxIMRz3ynVJI9k=").strip(),
             data_dir=data_dir,
             timezone=ZoneInfo(timezone_name),
             real_operations_enabled=_truthy(os.getenv("ENABLE_REAL_OPERATIONS","true")),
@@ -84,7 +83,6 @@ class Settings:
             result_poll_seconds=max(10, int(os.getenv("RESULT_POLL_SECONDS", "15"))),
             runner_poll_seconds=max(1, int(os.getenv("RUNNER_POLL_SECONDS", "2"))),
             api_timeout_seconds=max(3, int(os.getenv("API_TIMEOUT_SECONDS", "10"))),
-            strategy_reset_hours=max(1, int(os.getenv("STRATEGY_RESET_HOURS", "2"))),
         )
 
     def validate_for_startup(self) -> None:

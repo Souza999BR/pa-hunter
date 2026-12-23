@@ -132,5 +132,23 @@ class DatabaseAuthTests(unittest.TestCase):
         self.assertEqual(self.database.get_pending_operations(54321), [])
 
 
+
+    def test_two_hour_period_result_resets_without_deleting_history(self):
+        user_id = 991122
+        self.database.register_pending(user_id, None, "Period Test")
+        first = self.database.add_period_result(user_id, "2026-12-22T20:00:00-03:00", "5.50")
+        second = self.database.add_period_result(user_id, "2026-12-22T20:00:00-03:00", "-2.00")
+        self.assertEqual(first, "5.50")
+        self.assertEqual(second, "3.50")
+        self.assertEqual(
+            self.database.get_period_result(user_id, "2026-12-22T22:00:00-03:00"),
+            "0",
+        )
+        self.assertEqual(
+            self.database.add_period_result(user_id, "2026-12-22T22:00:00-03:00", "1.25"),
+            "1.25",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

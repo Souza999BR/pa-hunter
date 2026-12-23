@@ -159,37 +159,9 @@ class GameResultCollector:
         self.last_inserted = 0
         self.last_duplicates = 0
         try:
-            response = None
-            # Pequenas tentativas adicionais dentro da mesma janela de coleta
-            # evitam perder a rodada por falhas transitórias de DNS/rede.
-            for attempt in range(1, 4):
-                try:
-                    response = self._session.get(
-                        self.api_url,
-                        timeout=(min(5, self.timeout_seconds), self.timeout_seconds),
-                    )
-                    self.last_response_status = response.status_code
-                    response.raise_for_status()
-                    break
-                except requests.exceptions.HTTPError:
-                    status = getattr(response, "status_code", None)
-                    if status is None or status < 500 or attempt == 3:
-                        raise
-                    logger.warning(
-                        "API retornou HTTP %s; nova tentativa %s/3 em 2 segundos.",
-                        status, attempt + 1,
-                    )
-                except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
-                    if attempt == 3:
-                        raise
-                    logger.warning(
-                        "Falha transitória de conexão com a API; tentativa %s/3 em 2 segundos.",
-                        attempt + 1,
-                        exc_info=True,
-                    )
-                time.sleep(min(attempt, 2))
-            if response is None:
-                raise requests.exceptions.ConnectionError("A API não respondeu após 3 tentativas.")
+            response = self._session.get(self.api_url, timeout=self.timeout_seconds)
+            self.last_response_status = response.status_code
+            response.raise_for_status()
             try:
                 payload = response.json()
             except ValueError as exc:
@@ -295,10 +267,6 @@ class GameResultCollector:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=3)
-        try:
-            self._session.close()
-        except Exception:
-            logger.debug("Falha ao fechar a sessão HTTP do coletor.", exc_info=True)
 
     @staticmethod
     def _seconds_until_next_poll(now: datetime | None = None) -> float:

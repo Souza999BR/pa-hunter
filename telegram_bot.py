@@ -7,7 +7,6 @@ import logging
 
 from telegram import Update
 from telegram.ext import Application, ApplicationBuilder, CommandHandler, ContextTypes, MessageHandler, filters
-from telegram.error import NetworkError, TimedOut
 
 import administrador
 import cadastro
@@ -30,22 +29,9 @@ async def _post_init(application: Application) -> None:
             event_loop,
         )
         # Consume background errors without blocking the automation thread.
-        def report_delivery(result) -> None:
-            try:
-                error = result.exception()
-            except Exception:
-                logger.warning("Não foi possível confirmar a entrega da notificação.", exc_info=True)
-                return
-            if error is None:
-                logger.info("Notificação concluída: True")
-            else:
-                logger.warning(
-                    "Falha temporária ao enviar notificação Telegram (%s): %s",
-                    type(error).__name__,
-                    error,
-                )
-
-        future.add_done_callback(report_delivery)
+        future.add_done_callback(
+            lambda result: logger.info("Notificação concluída: %s", result.exception() is None)
+        )
 
     collector = GameResultCollector(
         database=database,
@@ -73,20 +59,7 @@ async def _post_shutdown(application: Application) -> None:
 
 async def _error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     error = context.error
-    if isinstance(error, (NetworkError, TimedOut)):
-        logger.warning(
-            "Falha temporária de rede no Telegram (%s): %s. O polling continuará tentando.",
-            type(error).__name__,
-            error,
-            exc_info=True,
-        )
-        return
-    logger.error(
-        "Falha ao processar atualização (%s): %s",
-        type(error).__name__,
-        error,
-        exc_info=(type(error), error, error.__traceback__) if error else None,
-    )
+    logger.error("Falha ao processar atualização (%s).", type(error).__name__)
     if isinstance(update, Update) and update.effective_message:
         try:
             await update.effective_message.reply_text(

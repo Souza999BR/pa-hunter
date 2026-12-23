@@ -669,6 +669,7 @@ class OperationManager:
         self._lock = threading.RLock()
         self._daily_stop_notices: set[str] = set()
         self._daily_end_notices: set[str] = set()
+        self._notice_cache_day: str | None = None
         # A análise normal e sua janela de 2 horas são globais para todas as
         # contas. O estado fica no SQLite para sobreviver a /iniciar e a
         # reinicializações do processo do bot.
@@ -727,7 +728,7 @@ class OperationManager:
             f"diariamente entre {start_time} e {end_time}; "
             "a sessão será aberta apenas no início da janela"
             if scheduled
-            else "agora, em funcionamento contínuo por 24 horas"
+            else f"agora, respeitando a janela {start_time}–{end_time}"
         )
         return True, f"Modo {mode} ativado: {schedule}."
 
@@ -790,44 +791,57 @@ class OperationManager:
         try:
             return clock_time.fromisoformat(start_text), clock_time.fromisoformat(end_text)
         except ValueError:
-            return clock_time(8, 0), clock_time(22, 59)
+            return clock_time(8, 0), clock_time(23, 59)
 
     def _within_hours(self, now: datetime, user: dict[str, Any] | None = None) -> bool:
         start, end = self._current_times(user)
         current_minute = now.hour * 60 + now.minute
         start_minute = start.hour * 60 + start.minute
         end_minute = end.hour * 60 + end.minute
-        # O horário final é exclusivo: com fechamento às 22:59, a sessão
-        # é encerrada assim que o relógio chega a 22:59.
+        # O horário final é exclusivo: com fechamento às 23:59, a sessão
+        # é encerrada assim que o relógio chega a 23:59.
         return start_minute <= current_minute < end_minute
 
     def _next_even_hour_reset(self, now: datetime | None = None) -> float:
-        """Timestamp of the next fixed strategy-results reset boundary.
-
-        The default is every 2 hours (00:00, 02:00, ..., 22:00), in the
-        configured timezone. The game_results table itself is never deleted.
-        """
+        """Timestamp of the next fixed even-hour boundary in the configured timezone."""
         current = now or datetime.now(self.settings.timezone)
         if current.tzinfo is None:
             current = current.replace(tzinfo=self.settings.timezone)
         else:
             current = current.astimezone(self.settings.timezone)
-        configured_interval = self.database.get_setting(
-            "strategy_reset_hours", str(self.settings.strategy_reset_hours)
-        )
-        try:
-            interval = int(configured_interval)
-        except (TypeError, ValueError):
-            interval = 2
-        if interval not in {1, 2, 3, 4, 6, 8, 12, 24}:
-            interval = 2
-        aligned_hour = (current.hour // interval) * interval
-        boundary = current.replace(
-            hour=aligned_hour, minute=0, second=0, microsecond=0
-        )
+        boundary = current.replace(minute=0, second=0, microsecond=0)
+        if boundary.hour % 2:
+            boundary += timedelta(hours=1)
         if boundary <= current:
-            boundary += timedelta(hours=interval)
+            boundary += timedelta(hours=2)
         return boundary.timestamp()
+
+    def _period_key(self, now: datetime | None = None) -> str:
+        """Stable local key for fixed 2-hour periods: 00, 02, 04, ... 22."""
+        current = now or datetime.now(self.settings.timezone)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=self.settings.timezone)
+        else:
+            current = current.astimezone(self.settings.timezone)
+        period_start = current.replace(
+            hour=(current.hour // 2) * 2, minute=0, second=0, microsecond=0
+        )
+        return period_start.isoformat()
+
+    def _prune_daily_notice_caches(self, day_key: str) -> None:
+        """Keep only today's notice keys so long-running bots do not grow RAM use."""
+        with self._lock:
+            if self._notice_cache_day == day_key:
+                return
+            stop_suffix = f":{day_key}"
+            end_suffix = f":{day_key}:fim"
+            self._daily_stop_notices = {
+                key for key in self._daily_stop_notices if key.endswith(stop_suffix)
+            }
+            self._daily_end_notices = {
+                key for key in self._daily_end_notices if key.endswith(end_suffix)
+            }
+            self._notice_cache_day = day_key
 
     def _persist_shared_analysis_window(self) -> None:
         self.database.set_setting(
@@ -840,7 +854,7 @@ class OperationManager:
         )
 
     def _initialize_shared_analysis_window(self) -> None:
-        """Load the one global timed analysis window, creating it only once."""
+        """Load the one global 2-hour analysis window, creating it only once."""
         now = time.time()
         try:
             stored_start = self.database.get_setting("strategy_analysis_start_result_id", "")
@@ -876,7 +890,7 @@ class OperationManager:
             )
 
     def _get_shared_analysis_start_result_id(self) -> int | None:
-        """Return the shared cursor and perform at most one scheduled reset."""
+        """Return the shared cursor and perform at most one reset per 2 hours."""
         with self._lock:
             now = time.time()
             if now >= self._analysis_reset_at:
@@ -978,6 +992,7 @@ class OperationManager:
                     break
 
                 now = datetime.now(self.settings.timezone)
+                self._prune_daily_notice_caches(now.date().isoformat())
                 if next_browser_cleanup is None:
                     next_browser_cleanup = self._next_browser_cleanup_time(now)
                 # Recicla o processo Chromium/Playwright nos limites fixos de
@@ -1004,10 +1019,10 @@ class OperationManager:
                 end_minute = end_time.hour * 60 + end_time.minute
                 scheduled = bool(int(current_user.get("auto_scheduled") or 0))
 
-                # A janela de horário vale exclusivamente para /automatico.
-                # O /iniciar permanece ativo 24 horas, atravessando a virada
-                # do dia; o estado diário é renovado pela chave da data local.
-                if scheduled and current_minute >= end_minute:
+                # Ao chegar às 23:59, fecha a sessão e não tenta novo login
+                # até o próximo dia. Usuários automáticos aguardam o horário
+                # individual; usuários manuais precisarão enviar /iniciar.
+                if current_minute >= end_minute:
                     if browser:
                         try:
                             browser.close()
@@ -1022,7 +1037,7 @@ class OperationManager:
                     if should_notify_end:
                         self._send(
                             user_id,
-                            "Horário de operações encerrado às 22:59. A sessão foi fechada; "
+                            "Horário de operações encerrado às 23:59. A sessão foi fechada; "
                             "o agendamento permanece ativo e aguardará o próximo dia/horário configurado.",
                         )
                     if not scheduled:
@@ -1031,8 +1046,8 @@ class OperationManager:
                     stop_event.wait(30)
                     continue
 
-                # Somente /automatico aguarda o início da janela configurada.
-                if scheduled and current_minute < start_time.hour * 60 + start_time.minute:
+                # Antes do horário individual, permanece desconectado.
+                if current_minute < start_time.hour * 60 + start_time.minute:
                     if browser:
                         try:
                             browser.close()
@@ -1086,10 +1101,10 @@ class OperationManager:
                     session_started = True
 
 
-                # O cursor dos resultados usados pela estratégia é global e
-                # persistente. A cada STRATEGY_RESET_HOURS, os resultados
-                # anteriores deixam de alimentar a análise. O histórico bruto,
-                # placares, operações e estatísticas permanecem intactos.
+                # O cursor de análise é global e persistente. Iniciar outra
+                # conta, reiniciar /iniciar ou reconectar um navegador não
+                # altera a janela compartilhada; somente o relógio global de
+                # 2 horas pode avançá-la.
                 analysis_start_result_id = self._get_shared_analysis_start_result_id()
 
                 # Verifica a sessão periodicamente para detectar expiração mesmo
@@ -1386,10 +1401,19 @@ class OperationManager:
                 str(updated_result),
                 limits.stop_reason,
             )
+            # Acumulado independente por período de 2h. Não altera o total
+            # diário usado pelos limites de segurança nem as estatísticas semanais.
+            period_key = self._period_key(datetime.now(self.settings.timezone))
+            period_result = self.database.add_period_result(
+                user_id, period_key, str(profit)
+            )
+            period_start = datetime.fromisoformat(period_key)
+            period_label = period_start.strftime("%H:%M")
             self._send(
                 user_id,
                 f"Resultado: {'WIN' if won else 'LOSS'} | "
                 f"entrada R${stake:.0f} | variação R${profit:.2f} | "
+                f"resultado do período (desde {period_label}) R${Decimal(period_result):.2f} | "
                 f"resultado do dia R${updated_result:.2f}.",
             )
             if limits.stop_reason and day_key == datetime.now(self.settings.timezone).date().isoformat():

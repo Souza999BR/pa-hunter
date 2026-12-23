@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from decimal import Decimal
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -102,6 +103,15 @@ class Database:
                     PRIMARY KEY (user_id, day_key)
                 );
 
+                -- Mantém somente o acumulado do período atual por usuário.
+                -- O histórico completo continua nas tabelas operations/game_results.
+                CREATE TABLE IF NOT EXISTS period_states (
+                    user_id INTEGER PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+                    period_key TEXT NOT NULL,
+                    result TEXT NOT NULL DEFAULT '0',
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS operations (
                     operation_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
@@ -160,13 +170,6 @@ class Database:
                     connection.execute(
                         f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
                     )
-            # Migration do horário padrão anterior. Só altera o valor antigo
-            # 23:59; qualquer horário personalizado diferente é preservado.
-            connection.execute(
-                "UPDATE system_settings SET setting_value = '22:59', updated_at = ? "
-                "WHERE setting_key = 'end_time' AND setting_value = '23:59'",
-                (self._now(),),
-            )
         try:
             os.chmod(self.path, 0o600)
         except OSError:
@@ -476,6 +479,51 @@ class Database:
                 (user_id, day_start_utc),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def add_period_result(self, user_id: int, period_key: str, profit: str) -> str:
+        """Accumulate profit only inside the current fixed 2-hour period.
+
+        A new period replaces this small per-user summary; operation history
+        and weekly statistics remain in the immutable operations table.
+        """
+        delta = Decimal(str(profit))
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT period_key, result FROM period_states WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if row and row["period_key"] == period_key:
+                total = Decimal(str(row["result"])) + delta
+            else:
+                total = delta
+            value = str(total)
+            connection.execute(
+                "INSERT INTO period_states(user_id, period_key, result, updated_at) "
+                "VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(user_id) DO UPDATE SET "
+                "period_key=excluded.period_key, result=excluded.result, "
+                "updated_at=excluded.updated_at",
+                (user_id, period_key, value, self._now()),
+            )
+        return value
+
+    def get_period_result(self, user_id: int, period_key: str) -> str:
+        """Return this period's total, lazily resetting at the next 2-hour key."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT period_key, result FROM period_states WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if row and row["period_key"] == period_key:
+                return str(row["result"])
+            connection.execute(
+                "INSERT INTO period_states(user_id, period_key, result, updated_at) "
+                "VALUES (?, ?, '0', ?) "
+                "ON CONFLICT(user_id) DO UPDATE SET "
+                "period_key=excluded.period_key, result='0', updated_at=excluded.updated_at",
+                (user_id, period_key, self._now()),
+            )
+        return "0"
 
     def get_global_statistics(
         self, day_start_utc: str, week_start_utc: str | None = None

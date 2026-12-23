@@ -24,7 +24,6 @@ ALLOWED_SETTINGS = {
     "confidence",
     "start_time",
     "end_time",
-    "strategy_reset_hours",
 }
 
 
@@ -298,9 +297,6 @@ async def config_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         "confidence": database.get_setting("confidence", settings.default_confidence),
         "start_time": database.get_setting("start_time", settings.default_start_time),
         "end_time": database.get_setting("end_time", settings.default_end_time),
-        "strategy_reset_hours": database.get_setting(
-            "strategy_reset_hours", str(settings.strategy_reset_hours)
-        ),
     }
     if len(context.args) == 2:
         key = context.args[0].strip().lower()
@@ -320,11 +316,6 @@ async def config_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
                 if not Decimal("1") <= confidence <= Decimal("100"):
                     raise ValueError
                 value = str(confidence)
-            elif key == "strategy_reset_hours":
-                interval = int(value)
-                if interval not in {1, 2, 3, 4, 6, 8, 12, 24}:
-                    raise ValueError
-                value = str(interval)
             else:
                 parsed = time.fromisoformat(value)
                 value = parsed.strftime("%H:%M")
@@ -355,8 +346,7 @@ async def config_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         + "\n".join(f"{key}: {value}" for key, value in current.items())
         + "\n\nExemplos:\n/config default_stop_win 10\n"
         "/config default_stop_loss 5\n/config confidence 65\n"
-        "/config start_time 08:00\n/config end_time 22:59\n"
-        "/config strategy_reset_hours 2 (horas)"
+        "/config start_time 08:00\n/config end_time 23:59"
     )
 
 
