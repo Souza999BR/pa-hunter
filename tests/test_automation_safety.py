@@ -154,9 +154,9 @@ class AutomationSafetyTests(unittest.TestCase):
         self.assertIs(second, expected)
         analyzer.assert_called_once()
 
-    def test_manual_session_is_disabled_at_23_59(self):
+    def test_manual_session_runs_through_23_59_and_midnight(self):
         user_id = 12345
-        self.database.register_pending(user_id, None, "End Time Test")
+        self.database.register_pending(user_id, None, "Manual 24h Test")
         self.database.update_user(
             user_id,
             status="active",
@@ -165,21 +165,30 @@ class AutomationSafetyTests(unittest.TestCase):
             auto_scheduled=0,
         )
         manager = OperationManager(self.database, self.settings, lambda _user, _text: None)
+        manager.database.get_recent_results = Mock(return_value=[])
         stop_event = Mock()
-        stop_event.is_set = Mock(return_value=False)
+        stop_event.is_set = Mock(side_effect=[False, False, True])
         stop_event.wait = Mock(return_value=None)
 
-        class EndClock:
-            @staticmethod
-            def now(tz=None):
-                return datetime(2026, 11, 28, 23, 59, tzinfo=tz)
+        class ManualMidnightClock:
+            calls = 0
 
-        with patch("automacao_jogo.datetime", EndClock):
+            @classmethod
+            def now(cls, tz=None):
+                cls.calls += 1
+                moments = [
+                    datetime(2026, 11, 28, 23, 59, tzinfo=tz),
+                    datetime(2026, 11, 29, 0, 0, tzinfo=tz),
+                ]
+                return moments[min(cls.calls - 1, len(moments) - 1)]
+
+        with patch("automacao_jogo.datetime", ManualMidnightClock):
             manager._run_user(user_id, stop_event)
 
         user = self.database.get_user(user_id)
-        self.assertEqual(user["auto_enabled"], 0)
+        self.assertEqual(user["auto_enabled"], 1)
         self.assertEqual(user["auto_scheduled"], 0)
+        self.assertEqual(ManualMidnightClock.calls, 2)
 
     def test_scheduled_login_waits_for_start_and_closes_outside_window(self):
         user_id = 12345

@@ -457,7 +457,7 @@ async def meusdados_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"Operações: {auto}\n"
         f"Agendamento: "
         f"{schedule_status} (diariamente {automatic_start}–{end_time})\n"
-        f"Janela do /iniciar: {manual_start}–{end_time}"
+        "Janela do /iniciar: 24 horas por dia (00:00–24:00)"
     )
 
 

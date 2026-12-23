@@ -728,7 +728,7 @@ class OperationManager:
             f"diariamente entre {start_time} e {end_time}; "
             "a sessão será aberta apenas no início da janela"
             if scheduled
-            else f"agora, respeitando a janela {start_time}–{end_time}"
+            else "continuamente, 24 horas por dia, sem encerramento automático"
         )
         return True, f"Modo {mode} ativado: {schedule}."
 
@@ -1019,10 +1019,10 @@ class OperationManager:
                 end_minute = end_time.hour * 60 + end_time.minute
                 scheduled = bool(int(current_user.get("auto_scheduled") or 0))
 
-                # Ao chegar às 23:59, fecha a sessão e não tenta novo login
-                # até o próximo dia. Usuários automáticos aguardam o horário
-                # individual; usuários manuais precisarão enviar /iniciar.
-                if current_minute >= end_minute:
+                # Somente /automatico respeita a janela diária configurada
+                # (por padrão, 08:00–23:59). O /iniciar é uma sessão manual
+                # contínua: não fecha às 23:59 e atravessa a meia-noite.
+                if scheduled and current_minute >= end_minute:
                     if browser:
                         try:
                             browser.close()
@@ -1046,8 +1046,9 @@ class OperationManager:
                     stop_event.wait(30)
                     continue
 
-                # Antes do horário individual, permanece desconectado.
-                if current_minute < start_time.hour * 60 + start_time.minute:
+                # Apenas o modo /automatico aguarda o horário individual.
+                # O /iniciar pode operar em qualquer horário, inclusive de madrugada.
+                if scheduled and current_minute < start_time.hour * 60 + start_time.minute:
                     if browser:
                         try:
                             browser.close()
@@ -1076,9 +1077,8 @@ class OperationManager:
                     self.database.update_user(user_id, auto_enabled=0, auto_scheduled=0)
                     break
 
-                # Scheduled users remain logged out until their operating
-                # window opens. Manual starts reach this point immediately
-                # when they are inside their allowed operating window.
+                # Usuários de /automatico permanecem desconectados fora da
+                # janela diária. Usuários de /iniciar não possuem restrição horária.
                 if mode == "real" and browser is None:
                     username = decrypt_value(
                         current_user.get("platform_login_enc"),
